@@ -1,0 +1,95 @@
+# The CI workflow: three jobs in increasing order of what they need. `check`
+# needs only zig, running the whole test suite on three desktop OSes — unit
+# tests, the tool tests, the negative compile tests, and the examples as a
+# consumer of the library. The driver-dependent tests skip themselves there.
+# `portability` cross-compiles the full generated surface for six targets, which
+# is the only way an ABI or platform-type regression shows up without hardware.
+# `icd` adds lavapipe and turns those skips into real runs, including both GPU
+# examples end to end. Regenerating from vk.xml needs a registry that CI does
+# not have, so `zig build generate` is verified by hand, not here.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  ZIG_VERSION: 0.16.0
+
+jobs:
+  check:
+    name: tier 0 (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - name: zig fmt
+        run: zig fmt --check build.zig src tools examples test
+
+      - name: tier 0 — full suite, driver tests skip
+        run: zig build test
+
+  portability:
+    name: tier 1 (cross-compile)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - name: tier 1 — six targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          for t in x86_64-linux-gnu aarch64-linux-gnu x86_64-linux-musl \
+                   x86_64-windows-gnu x86_64-macos aarch64-macos; do
+            echo "::group::$t"
+            zig build examples -Dtarget=$t
+            echo "::endgroup::"
+          done
+
+  icd:
+    name: tier 2 (lavapipe)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - name: install a software Vulkan driver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libvulkan1 mesa-vulkan-drivers vulkan-tools
+
+      - name: which driver the loader found
+        run: vulkaninfo --summary
+
+      - name: tier 2 — a missing driver is a failure, not a skip
+        run: zig build test -Dintegration=true
+
+      - name: example 03 — compute dispatch, verified against the CPU
+        shell: bash
+        run: |
+          set -euo pipefail
+          zig build run-03-compute | tee 03.log
+          grep -q '^PASS' 03.log
+
+      - name: example 04 — headless triangle, verified per pixel
+        shell: bash
+        run: |
+          set -euo pipefail
+          zig build run-04-headless-triangle | tee 04.log
+          grep -q '^PASS' 04.log

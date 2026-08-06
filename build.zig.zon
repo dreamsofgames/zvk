@@ -1,0 +1,19 @@
+.{
+    .name = .zvk,
+    .version = "0.1.0",
+    .minimum_zig_version = "0.16.0",
+    .fingerprint = 0x5225234f6aeac39,
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "examples",
+        "tools",
+        "test",
+        "LICENSE",
+        "README.md",
+        "DESIGN.md",
+        "CONTRIBUTING.md",
+    },
+}
